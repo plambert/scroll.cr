@@ -172,8 +172,27 @@ module Scroll
     describe ".restore" do
       it "shows the cursor, resets the region, and leaves the alt screen" do
         io = IO::Memory.new
+        AltRenderer.new(io, size: {24, 80}).start
+        io.clear
         AltRenderer.restore(io)
         io.to_s.should eq("\e[?25h\e[r\e[?1049l")
+      end
+
+      # A second `\e[r` on the main screen would home the cursor.
+      it "writes nothing once the alt screen is already restored" do
+        io = IO::Memory.new
+        AltRenderer.new(io, size: {24, 80}).start
+        AltRenderer.restore(io)
+        io.clear
+        AltRenderer.restore(io)
+        io.to_s.should eq("")
+      end
+
+      it "writes nothing if the alt screen never started" do
+        AltRenderer.restore(IO::Memory.new) # clear state left by earlier specs
+        io = IO::Memory.new
+        AltRenderer.restore(io)
+        io.to_s.should eq("")
       end
     end
 

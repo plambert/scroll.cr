@@ -26,6 +26,11 @@ module Scroll
 
     NEWLINE = '\n'.ord.to_u8
 
+    # Set while the alt screen is up. `restore` runs from both `finish` and the
+    # at_exit hook, and only the first call may write: `\e[r` homes the cursor
+    # even on the main screen.
+    @@active = Atomic(Bool).new(false)
+
     # `size` overrides the terminal size query (rows, cols); it exists so specs
     # can drive the renderer against an `IO::Memory`, which has no fd. In normal
     # use it is nil and the size is read from the terminal on `start` and on
@@ -51,6 +56,7 @@ module Scroll
     # appended lines scroll within it and the bar below stays put.
     def start : Nil
       read_size
+      @@active.set(true)
       @io << ENTER_ALT << HIDE_CURSOR
       if @progress
         emit_region
@@ -154,10 +160,11 @@ module Scroll
       @resized.set(true)
     end
 
-    # Show the cursor, reset any scroll region, and leave the alt screen. Safe to
-    # call from an at_exit hook even if `start` never ran: `\e[?1049l` is a no-op
-    # when the alt screen was never entered, and `\e[r` a no-op with no region.
+    # Show the cursor, reset any scroll region, and leave the alt screen. Writes
+    # nothing unless `start` ran and no earlier call restored, so the at_exit
+    # hook cannot disturb the main screen.
     def self.restore(io : IO) : Nil
+      return unless @@active.swap(false)
       io << SHOW_CURSOR << RESET_REGION << LEAVE_ALT
       io.flush
     rescue IO::Error
